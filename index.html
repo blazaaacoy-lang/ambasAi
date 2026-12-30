@@ -55,9 +55,11 @@ svg{flex:none}
 
 <script>
 <script src="https://js.puter.com/v2/"></script>
+<script src="https://js.puter.com/v2/"></script>
+<script>
 // DATA
-const MODEL="gemini-3.5-flash-lite";
-let key=localStorage.getItem("key")||prompt("Tempel API key:")||"";
+let key="";
+localStorage.removeItem("key");
 let chats=JSON.parse(localStorage.getItem("chats")||"[]");
 let aktif=chats[0], sibuk=false;
 
