@@ -54,6 +54,7 @@ svg{flex:none}
 </div>
 
 <script>
+<script src="https://js.puter.com/v2/"></script>
 // DATA
 const MODEL="gemini-3.5-flash-lite";
 let key=localStorage.getItem("key")||prompt("Tempel API key:")||"";
@@ -189,50 +190,27 @@ async function kirim(){
   chat.scrollTop=chat.scrollHeight;
 
   try{
-    // -- minta jawaban, sambung kalau kepotong (maks 4 kali jalan)
-    for(let ke=0;ke<4;ke++){
-      const contents=[...(aktif?aktif.pesan:[]),{role:"user",parts}];
-      if(jawab) contents.push(
-        {role:"model",parts:[{text:jawab}]},
-        {role:"user",parts:[{text:"Lanjutkan persis dari huruf terakhir. Jangan diulang, jangan basa-basi, jangan buka blok kode baru."}]}
-      );
-      const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":streamGenerateContent?alt=sse",{
-        method:"POST",
-        headers:{"Content-Type":"application/json","x-goog-api-key":key},
-        body:JSON.stringify({
-          system_instruction:{parts:[{text:perintah()}]},
-          contents,
-          generationConfig:{maxOutputTokens:65536}
-        })
-      });
-      if(!res.ok) throw new Error((await res.json()).error.message);
-
-      // -- baca jawaban sedikit-sedikit
-      const baca=res.body.getReader(), dec=new TextDecoder();
-      let sisa="", baru="";
-      alasan="";
-      while(true){
-        const {done,value}=await baca.read();
-        if(done)break;
-        sisa+=dec.decode(value,{stream:true});
-        const baris=sisa.split("\n");sisa=baris.pop();
-        for(const b of baris){
-          if(!b.startsWith("data:"))continue;
-          const c=JSON.parse(b.slice(5)).candidates?.[0];
-          baru+=c?.content?.parts?.map(p=>p.text||"").join("")||"";
-          if(c?.finishReason) alasan=c.finishReason;
-          if(baru){render(el,jawab+baru+" ▌");chat.scrollTop=chat.scrollHeight}
-        }
-      }
-      // -- buang pembuka blok kode dobel
-      if(jawab.split("```").length%2===0) baru=baru.replace(/^\s*```[\w+#-]*\n/,"");
-      jawab+=baru;
-      if(!baru || (alasan && alasan!=="MAX_TOKENS")) break;
+    // -- minta jawaban lewat Puter
+    const lama=(aktif?aktif.pesan:[]).map(m=>({
+      role:m.role==="model"?"assistant":"user", content:ambil(m)
+    }));
+    const isi=parts[1]
+      ?[{type:"text",text:tanya},{type:"image_url",image_url:{url:"data:"+parts[1].inline_data.mime_type+";base64,"+parts[1].inline_data.data}}]
+      :tanya;
+    const hasil=await puter.ai.chat(
+      [{role:"system",content:perintah()},...lama,{role:"user",content:isi}],
+      {stream:true}
+    );
+    // -- tampilkan sedikit-sedikit
+    for await(const bagian of hasil){
+      jawab+=bagian?.text||"";
+      if(jawab){render(el,jawab+" ▌");chat.scrollTop=chat.scrollHeight}
     }
-    if(!jawab) throw new Error("AI nggak kasih jawaban ("+alasan+")");
+    if(!jawab) throw new Error("AI nggak kasih jawaban");
+    alasan="STOP";
   }catch(e){
     if(!jawab){
-      el.textContent="Error: "+e.message;
+      el.textContent="Error: "+(e.message||e.error?.message||JSON.stringify(e));
       clearInterval(jam);sibuk=false;tombol.disabled=false;
       return;
     }
